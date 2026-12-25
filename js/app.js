@@ -5,6 +5,7 @@ import { investView } from './invest-view.js';
 import { editTransaction } from './edit.js';
 import { startOffline } from './offline.js';
 import { startReceipts } from './receipts.js';
+import { shownTheme } from './themes.js';
 
 const TABS = {
   overblik: ['Overblik', 'M4 11l8-7 8 7v9h-5v-6H9v6H4z', overviewView],
@@ -19,8 +20,8 @@ let tab = 'overblik';
 
 function render() {
   const s = store.get();
-  const theme = s.theme === 'auto' ? (light.matches ? 'light' : 'dark') : s.theme;
-  document.documentElement.dataset.theme = theme;
+  document.documentElement.dataset.theme = shownTheme(s.theme, light.matches);
+  document.querySelector('meta[name="theme-color"]').content = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim();
   view.replaceChildren(...TABS[tab][2](s, go, render).filter(Boolean));
   document.getElementById('tabs').replaceChildren(...Object.entries(TABS).map(([id, t]) => (t
     ? h('button', { 'aria-current': id === tab ? 'page' : null, onclick: () => go(id) }, icon(t[1]), t[0])

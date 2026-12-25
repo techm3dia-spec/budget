@@ -9,6 +9,7 @@ import * as edit from './edit.js';
 import { needsBackup } from './backup.js';
 import { editKey } from './receipt-view.js';
 import { scanner, setScanner } from './receipts.js';
+import { OTHER_THEMES, THEMES } from './themes.js';
 import { readBackup, saveBackup, saveCsv } from './files.js';
 
 const top = (title) => h('div', { class: 'top' }, h('h1', null, title), h('span', { class: 'muted' }, monthYear(today())));
@@ -103,8 +104,8 @@ export function overviewView(s, go) {
   ];
 }
 
-// Valgt måned og filter gælder, til man forlader fanen.
-const blank = () => ({ month: monthOf(today()), type: '', categoryId: '', text: '', all: false });
+// Valgt måned og filter gælder, til man forlader fanen. `now` er måneden, da valget blev truffet.
+const blank = () => ({ month: monthOf(today()), now: monthOf(today()), type: '', categoryId: '', text: '', all: false });
 let picked = blank();
 export const resetBudget = () => { picked = blank(); };
 
@@ -165,6 +166,8 @@ function transactionsCard(s) {
 
 export function budgetView(s, go, rerender) {
   const now = monthOf(today());
+  // Ny måned siden sidst: følg med, medmindre man selv har bladret til en anden måned.
+  if (picked.now !== now) picked = { ...picked, now, month: picked.month === picked.now ? now : picked.month };
   const { first, last } = monthRange(s, today());
   if (picked.month < first || picked.month > last) picked.month = now;
   const { month } = picked;
@@ -199,6 +202,12 @@ function scannerCard(rerender) {
     provider === 'claude' && h('button', { class: 'btn', onclick: () => editKey(rerender) }, 'Skift eller fjern nøgle'));
 }
 
+const themeCard = (s) => card('Tema', null,
+  h('div', { class: 'themes', role: 'radiogroup', 'aria-label': 'Mørke temaer' }, THEMES.map(([id, name]) => h('label', null,
+    h('input', { type: 'radio', name: 'tema', value: id, checked: s.theme === id, onchange: () => edit.setTheme(id) }),
+    h('span', { class: 'swatch', 'data-theme': id, 'aria-hidden': 'true' }, h('b'), h('i'), h('u')), h('span', null, name)))),
+  chips('tema', 'Andre temaer', OTHER_THEMES, s.theme, edit.setTheme));
+
 export function moreView(s, go, rerender) {
   const picker = h('input', {
     type: 'file', accept: '.json,application/json', hidden: true,
@@ -206,8 +215,7 @@ export function moreView(s, go, rerender) {
   });
   return [
     top('Mere'),
-    card('Tema', null, h('div', { class: 'chips', role: 'radiogroup', 'aria-label': 'Tema' }, [['dark', 'Mørkt'], ['light', 'Lyst'], ['auto', 'Følg iPhone']].map(([v, t]) =>
-      h('label', null, h('input', { type: 'radio', name: 'tema', value: v, checked: s.theme === v, onchange: () => edit.setTheme(v) }), h('span', null, t))))),
+    themeCard(s),
     card('Backup', h('span', { class: 'muted small' }, s.lastBackup ? `Sidste ${dayMonth(s.lastBackup)}` : 'Ingen endnu'),
       h('button', { class: 'btn primary', onclick: saveBackup }, 'Lav backup'),
       h('button', { class: 'btn', onclick: () => picker.click() }, 'Gendan fra backup'),

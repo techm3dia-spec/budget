@@ -1,6 +1,7 @@
 // Backup-format og CSV. Rene funktioner: en importeret fil valideres felt for felt, før den må erstatte noget.
 import { iso, toDate } from './dates.js';
 import { TYPES } from './invest.js';
+import { themeIds } from './themes.js';
 
 const APP = 'budget-investering';
 const VERSION = 1;
@@ -72,7 +73,7 @@ export function parseBackup(raw) {
   return {
     exported: date(file.exported, 'filens dato'),
     state: {
-      version: 1, demo: s.demo === true, touched: true, theme: oneOf(s.theme, ['dark', 'light', 'auto'], 'tema'),
+      version: 1, demo: s.demo === true, touched: true, theme: oneOf(s.theme, themeIds, 'tema'),
       openingCash: int(s.openingCash, 'kontanter', -Number.MAX_SAFE_INTEGER),
       categories, assets, recurring, transactions, trades,
       budgets: list(s.budgets, 'budgetter', (b) => ({ month: month(b.month, 'budgetter'), categoryId: oneOf(b.categoryId, cats, 'budgetter'), amount: int(b.amount, 'budgetter') })),
