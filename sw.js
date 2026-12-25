@@ -1,6 +1,6 @@
 // VERSION og FILES skrives af release.py. Ret dem ikke i hånden.
-const VERSION = '2c051e6e547b';
-const FILES = ["./", "styles.css", "manifest.webmanifest", "js/app.js", "js/backup.js", "js/calc.js", "js/chart.js", "js/dates.js", "js/dom.js", "js/edit.js", "js/files.js", "js/format.js", "js/mock.js", "js/offline.js", "js/sheet.js", "js/store.js", "js/views.js", "icons/icon-180.png", "icons/icon-512.png"];
+const VERSION = 'a3013cb819a5';
+const FILES = ["./", "styles.css", "manifest.webmanifest", "js/app.js", "js/backup.js", "js/calc.js", "js/chart.js", "js/dates.js", "js/db.js", "js/dom.js", "js/edit.js", "js/files.js", "js/format.js", "js/invest-edit.js", "js/invest-view.js", "js/invest.js", "js/mock.js", "js/offline.js", "js/prices.js", "js/receipt-image.js", "js/receipt-parse.js", "js/receipt-service.js", "js/receipt-view.js", "js/receipts.js", "js/sheet.js", "js/store.js", "js/ui.js", "js/util.js", "js/views.js", "icons/icon-180.png", "icons/icon-512.png"];
 const PREFIX = 'budget-';
 const CACHE = PREFIX + VERSION;
 
