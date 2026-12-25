@@ -6,6 +6,7 @@ import { byType, history, lastPriceDate, marketGain, portfolio, position, RANGES
 import { lineChart, shareChart } from './chart.js';
 import { arrow, card, chips, gainText, link, tone } from './ui.js';
 import { editAsset, editTrade, importPrices, updatePrices } from './invest-edit.js';
+import { planCard, planNotice, quotesCard } from './plan-view.js';
 import { openSheet } from './sheet.js';
 import * as store from './store.js';
 
@@ -93,6 +94,7 @@ export function investView(s, go, rerender) {
   }
   return [
     title,
+    planNotice(s),
     h('section', { class: 'hero', 'aria-label': 'Porteføljens værdi' },
       h('span', { class: 'muted' }, 'Markedsværdi'),
       h('div', { class: `total num ${kr(p.value).length > 14 ? 'long' : ''}` }, kr(p.value, { unit: false }), h('small', null, '\u00a0kr.')),
@@ -109,6 +111,8 @@ export function investView(s, go, rerender) {
     card('Aktiver', link('Importér kurser', () => importPrices()),
       p.held.length > 0 && h('ul', { class: 'list' }, p.held.map(assetRow)),
       h('button', { class: 'btn', onclick: () => editAsset() }, 'Tilføj aktiv')),
+    planCard(s),
+    quotesCard(s),
     p.sold.length > 0 && card('Ikke ejet i dag', null, h('ul', { class: 'list' }, p.sold.map((x) => h('li', null, h('button', { class: 'row', onclick: () => assetSheet(x.asset.id) },
       h('span', null, x.asset.name, h('small', null, typeName(x.type))), h('span', { class: `num ${tone(x.realized ?? 0)}` }, x.realized === null ? 'Ukendt afkast' : gainText(x.realized, null))))))),
   ];

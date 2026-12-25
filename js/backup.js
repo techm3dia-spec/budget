@@ -1,6 +1,7 @@
 // Backup-format og CSV. Rene funktioner: en importeret fil valideres felt for felt, før den må erstatte noget.
 import { iso, toDate } from './dates.js';
 import { TYPES } from './invest.js';
+import { xetraCode } from './quotes.js';
 import { themeIds } from './themes.js';
 
 const APP = 'budget-investering';
@@ -43,7 +44,7 @@ export function parseBackup(raw) {
   const cats = ids(categories, 'kategorier');
   if (!type.every((t) => categories.some((c) => c.type === t))) fail('Filen mangler kategorier.');
   const assets = list(s.assets, 'aktiver', (a, i) => ({ id: filled(a.id, 'aktiver'), name: filled(a.name, 'aktiver'), openingQty: num(a.openingQty, 'aktiver', -Infinity),
-    ...(a.type === undefined ? {} : { type: oneOf(a.type, TYPES.map(([id]) => id), 'aktiver') }), ...(a.ticker ? { ticker: text(a.ticker, 'aktiver') } : {}),
+    ...(a.type === undefined ? {} : { type: oneOf(a.type, TYPES.map(([id]) => id), 'aktiver') }), ...(a.ticker ? { ticker: text(a.ticker, 'aktiver') } : {}), ...(a.xetra ? { xetra: xetraCode(a.xetra) ?? fail('Ugyldig kurskode i aktiver.') } : {}),
     ...(a.openingCost === undefined || a.openingCost === null ? {} : { openingCost: int(a.openingCost, 'aktiver') }),
     slot: Number.isInteger(a.slot) && a.slot >= 0 ? a.slot : i }));
   const assetIds = ids(assets, 'aktiver');
@@ -70,12 +71,16 @@ export function parseBackup(raw) {
   }));
   ids(trades, 'handler');
 
+  const w = 'månedsopsparing';
+  const items = s.plan ? list(s.plan.items, w, (i) => ({ assetId: text(i.assetId, w), amount: int(i.amount, w, 1) })).filter((i) => assetIds.includes(i.assetId)) : [];
+  const plan = items.length ? { plan: { day: oneOf(s.plan.day, Array.from({ length: 31 }, (_, i) => i + 1), w), next: date(s.plan.next, w), items } } : {};
+
   return {
     exported: date(file.exported, 'filens dato'),
     state: {
       version: 1, demo: s.demo === true, touched: true, theme: oneOf(s.theme, themeIds, 'tema'),
       openingCash: int(s.openingCash, 'kontanter', -Number.MAX_SAFE_INTEGER),
-      categories, assets, recurring, transactions, trades,
+      categories, assets, recurring, transactions, trades, ...plan,
       budgets: list(s.budgets, 'budgetter', (b) => ({ month: month(b.month, 'budgetter'), categoryId: oneOf(b.categoryId, cats, 'budgetter'), amount: int(b.amount, 'budgetter') })),
       prices: list(s.prices, 'kurser', (p) => ({ assetId: oneOf(p.assetId, assetIds, 'kurser'), date: date(p.date, 'kurser'), price: int(p.price, 'kurser') })),
     },

@@ -9,6 +9,7 @@ import * as edit from './edit.js';
 import { needsBackup } from './backup.js';
 import { editKey } from './receipt-view.js';
 import { scanner, setScanner } from './receipts.js';
+import { planNotice } from './plan-view.js';
 import { OTHER_THEMES, THEMES } from './themes.js';
 import { readBackup, saveBackup, saveCsv } from './files.js';
 
@@ -78,6 +79,7 @@ export function overviewView(s, go) {
   return [
     top('Overblik'),
     s.demo && h('div', { class: 'demo' }, h('span', null, 'Du ser demodata'), h('button', { onclick: edit.clearAll }, 'Brug mine egne tal')),
+    planNotice(s),
     needsBackup(s, today()) && h('div', { class: 'demo' },
       h('span', null, s.lastBackup ? `Sidste backup ${dayMonth(s.lastBackup)}` : 'Du har ingen backup'), h('button', { onclick: saveBackup }, 'Lav backup')),
     h('section', { class: 'hero', 'aria-label': 'Samlet formue' },

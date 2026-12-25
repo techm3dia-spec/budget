@@ -5,6 +5,7 @@ import { investView } from './invest-view.js';
 import { editTransaction } from './edit.js';
 import { startOffline } from './offline.js';
 import { startReceipts } from './receipts.js';
+import { startQuotes } from './quote-sync.js';
 import { shownTheme } from './themes.js';
 
 const TABS = {
@@ -35,3 +36,4 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && st
 startOffline();
 await store.init(() => toast('Dine ændringer kunne ikke gemmes på enheden.'));
 await startReceipts();
+await startQuotes(render);

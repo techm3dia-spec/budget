@@ -7,6 +7,9 @@ import { dayMonth, inputNumber, krExact, qty as qtyText } from './format.js';
 import { lastPriceDate, oversold, position, setPrices, TYPES } from './invest.js';
 import { parsePrices, pricesCsv } from './prices.js';
 import { closeSheet, confirmSheet, formSheet, openSheet } from './sheet.js';
+import { xetraCode } from './quotes.js';
+import { refreshQuotes } from './quote-sync.js';
+import { withoutAsset } from './plan.js';
 import { deliver } from './files.js';
 import { money, norm, uid, upsert, without } from './util.js';
 
@@ -25,12 +28,15 @@ export function editAsset(a) {
       ...(asksCost ? [{ name: 'cost', label: traded ? 'Købskurs for startbeholdningen, kr. (valgfri)' : 'Gennemsnitlig købskurs, kr. (valgfri)', kind: 'money', min: 0, optional: true, value: a?.openingCost === undefined ? '' : money(a.openingCost) }] : []),
       { name: 'price', label: 'Aktuel kurs, kr.', kind: 'money', min: 0, value: a ? money(now.price) : '' },
       { name: 'ticker', label: 'Ticker (valgfri, bruges ved import)', optional: true, value: a?.ticker, placeholder: 'F.eks. ABC' },
+      { name: 'xetra', label: 'Xetra-kode til daglige kurser (valgfri)', optional: true, value: a?.xetra, placeholder: 'Koden på den tyske børs' },
     ],
     save: (o) => {
       const s = store.get();
       const others = s.assets.filter((x) => x.id !== a?.id);
       if (others.some((x) => norm(x.name) === norm(o.name))) return 'Du har allerede et aktiv med det navn.';
       if (o.ticker && others.some((x) => x.ticker && norm(x.ticker) === norm(o.ticker))) return 'Tickeren bruges allerede af et andet aktiv.';
+      const xetra = o.xetra ? xetraCode(o.xetra) : '';
+      if (xetra === null) return 'Xetra-koden må kun være bogstaver og tal, f.eks. ABCD.';
       const date = today();
       const id = a?.id ?? uid();
       // Antal rettes bagud og påvirker ikke kontanter. Kursen gælder fra i dag.
@@ -39,16 +45,17 @@ export function editAsset(a) {
       let slot = a?.slot ?? 0; // fast farveplads pr. aktiv
       while (!a && s.assets.some((x) => x.slot === slot)) slot++;
       const cost = asksCost ? o.cost : a.openingCost;
-      const asset = { id, name: o.name, type: o.type, openingQty, slot, ...(o.ticker ? { ticker: o.ticker } : {}), ...(cost === null || cost === undefined ? {} : { openingCost: cost }) };
+      const asset = { id, name: o.name, type: o.type, openingQty, slot, ...(o.ticker ? { ticker: o.ticker } : {}), ...(xetra ? { xetra } : {}), ...(cost === null || cost === undefined ? {} : { openingCost: cost }) };
       const changed = !a || o.price !== priceAt(s, id, date);
       store.update((x) => { const next = { ...x, assets: upsert(x.assets, asset) }; return changed ? setPrices(next, [{ assetId: id, date, price: o.price }]) : next; });
+      if (xetra && xetra !== a?.xetra) refreshQuotes(true);
       toast('Gemt');
       return undefined;
     },
     remove: a && (() => {
       const n = s0.trades.filter((t) => t.assetId === a.id).length;
       confirmSheet(`Slet ${a.name}?`, `Aktivet slettes sammen med dets kurser${n ? ` og ${n} ${n === 1 ? 'handel' : 'handler'}` : ''}. Din kontantsaldo ændres ikke. Har du solgt det, så registrér et salg i stedet. Sletning kan ikke fortrydes.`, 'Slet aktiv', () => {
-        store.update((s) => keepCash(s, { ...s, assets: without(s.assets, a.id), prices: s.prices.filter((p) => p.assetId !== a.id), trades: s.trades.filter((t) => t.assetId !== a.id) }, today()));
+        store.update((s) => keepCash(s, { ...withoutAsset(s, a.id), assets: without(s.assets, a.id), prices: s.prices.filter((p) => p.assetId !== a.id), trades: s.trades.filter((t) => t.assetId !== a.id) }, today()));
         toast('Aktivet er slettet');
       });
       return true;
