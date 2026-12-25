@@ -14,9 +14,30 @@ export const QUOTE_TEXT = {
   failed: 'Kurstjenesten svarede ikke som ventet.',
 };
 
+// Kopieret tekst har ofte mellemrum og usynlige tegn med.
+const squeeze = (text) => String(text ?? '').normalize('NFKC').replace(/[\s\p{Cf}\p{Cc}]/gu, '');
+
+/** Hvorfor en Xetra-kode afvises. Tom tekst, hvis den er i orden. */
+export function codeProblem(text) {
+  if (xetraCode(text)) return '';
+  const t = squeeze(text);
+  if (/^[A-Za-z]{2}[A-Za-z0-9]{9}\d$/.test(t)) return 'Det ligner et ISIN-nummer. Her skal du bruge den korte kode fra den tyske børs, typisk 4 tegn.';
+  if (/^[A-Za-z0-9]{9,}$/.test(t)) return 'Koden er for lang. Den er typisk 4 tegn. Nøglen fra Alpha Vantage skal ikke stå her, men under Daglige kurser.';
+  return 'Xetra-koden må kun være bogstaver og tal, f.eks. ABCD.';
+}
+
+/** Nøglen uden mellemrum, usynlige tegn og punktum til sidst, eller { problem }. */
+export function cleanKey(text) {
+  const key = squeeze(text).replace(/[.,;]+$/, '');
+  if (/^[A-Za-z0-9]{8,40}$/.test(key)) return { key };
+  if (/^[A-Za-z0-9]{1,7}$/.test(key)) return { problem: 'Det er for kort til at være nøglen, som typisk er 16 tegn. Fondens kode skal stå på selve fonden.' };
+  if (/^[A-Za-z0-9]+$/.test(key)) return { problem: 'Det er for langt til at være nøglen, som typisk er 16 tegn. Indsæt kun selve nøglen.' };
+  return { problem: 'Der er andet end bogstaver og tal med. Indsæt kun selve nøglen, typisk 16 tegn.' };
+}
+
 /** "abcd", "ABCD.DE" og "ABCD.DEX" bliver til "ABCD". Null, hvis det ikke er en kode. */
 export function xetraCode(text) {
-  const code = String(text ?? '').trim().toUpperCase().replace(/\.(DEX?|XETRA)$/, '');
+  const code = squeeze(text).toUpperCase().replace(/\.(DEX?|XETRA)$/, '');
   return /^[A-Z0-9]{1,8}$/.test(code) ? code : null;
 }
 

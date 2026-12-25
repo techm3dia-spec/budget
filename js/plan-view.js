@@ -5,7 +5,7 @@ import { addMonths, dayIn, monthOf, today } from './dates.js';
 import { qtyAt } from './calc.js';
 import { dayMonth, inputNumber, kr, krExact } from './format.js';
 import { advance, approve, planDue, planFund, planItems, proposal } from './plan.js';
-import { xetraCode } from './quotes.js';
+import { cleanKey, codeProblem, xetraCode } from './quotes.js';
 import { quotes, refreshQuotes, setQuoteKey } from './quote-sync.js';
 import { formSheet } from './sheet.js';
 import { card, link, row } from './ui.js';
@@ -62,7 +62,7 @@ export function addPlanFund() {
       const s = store.get();
       if (s.assets.some((a) => norm(a.name) === norm(o.name))) return 'Du har allerede et aktiv med det navn. Luk, og tryk på Ret under Månedsopsparing for at give det et beløb.';
       const xetra = o.xetra ? xetraCode(o.xetra) : '';
-      if (xetra === null) return 'Xetra-koden må kun være bogstaver og tal, f.eks. ABCD.';
+      if (xetra === null) return codeProblem(o.xetra);
       store.update((x) => planFund(x, { id: uid(), name: o.name, xetra, amount: o.amount, next: o.next }));
       if (xetra) refreshQuotes(true);
       toast('Købet er planlagt');
@@ -122,10 +122,11 @@ export function editQuoteKey() {
   formSheet({
     title: 'Daglige kurser',
     intro: 'Kræver en gratis nøgle fra alphavantage.co. Appen sender kun fondenes koder og nøglen, aldrig antal eller beløb. Nøglen gemmes ukrypteret på denne telefon og kommer ikke med i backup.',
-    fields: [{ name: 'key', label: key ? `Ny nøgle (den gemte slutter på ${key.slice(-4)})` : 'Nøgle', kind: 'secret', maxlength: 60 }],
+    fields: [{ name: 'key', label: key ? `Ny nøgle (den gemte slutter på ${key.slice(-4)})` : 'Nøgle', kind: 'secret', maxlength: 200 }],
     save: (o) => {
-      if (!/^[A-Za-z0-9]{8,40}$/.test(o.key)) return 'Nøglen består kun af bogstaver og tal, typisk 16 tegn.';
-      keep(o.key);
+      const { key: clean, problem } = cleanKey(o.key);
+      if (problem) return problem;
+      keep(clean);
       return undefined;
     },
     remove: key && (() => { keep(''); }),

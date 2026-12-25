@@ -7,7 +7,7 @@ import { dayMonth, inputNumber, krExact, qty as qtyText } from './format.js';
 import { lastPriceDate, oversold, position, setPrices, TYPES } from './invest.js';
 import { parsePrices, pricesCsv } from './prices.js';
 import { closeSheet, confirmSheet, formSheet, openSheet } from './sheet.js';
-import { xetraCode } from './quotes.js';
+import { codeProblem, xetraCode } from './quotes.js';
 import { refreshQuotes } from './quote-sync.js';
 import { withoutAsset } from './plan.js';
 import { deliver } from './files.js';
@@ -36,7 +36,7 @@ export function editAsset(a) {
       if (others.some((x) => norm(x.name) === norm(o.name))) return 'Du har allerede et aktiv med det navn.';
       if (o.ticker && others.some((x) => x.ticker && norm(x.ticker) === norm(o.ticker))) return 'Tickeren bruges allerede af et andet aktiv.';
       const xetra = o.xetra ? xetraCode(o.xetra) : '';
-      if (xetra === null) return 'Xetra-koden må kun være bogstaver og tal, f.eks. ABCD.';
+      if (xetra === null) return codeProblem(o.xetra);
       const date = today();
       const id = a?.id ?? uid();
       // Antal rettes bagud og påvirker ikke kontanter. Kursen gælder fra i dag.
