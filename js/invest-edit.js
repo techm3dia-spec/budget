@@ -45,7 +45,7 @@ export function editAsset(a) {
       let slot = a?.slot ?? 0; // fast farveplads pr. aktiv
       while (!a && s.assets.some((x) => x.slot === slot)) slot++;
       const cost = asksCost ? o.cost : a.openingCost;
-      const asset = { id, name: o.name, type: o.type, openingQty, slot, ...(o.ticker ? { ticker: o.ticker } : {}), ...(xetra ? { xetra } : {}), ...(cost === null || cost === undefined ? {} : { openingCost: cost }) };
+      const asset = { id, name: o.name, type: o.type, openingQty, slot, ...(o.ticker ? { ticker: o.ticker } : {}), ...(xetra ? { xetra } : {}), ...(xetra && xetra === a?.xetra && a.quote ? { quote: a.quote } : {}), ...(cost === null || cost === undefined ? {} : { openingCost: cost }) };
       const changed = !a || o.price !== priceAt(s, id, date);
       store.update((x) => { const next = { ...x, assets: upsert(x.assets, asset) }; return changed ? setPrices(next, [{ assetId: id, date, price: o.price }]) : next; });
       if (xetra && xetra !== a?.xetra) refreshQuotes(true);

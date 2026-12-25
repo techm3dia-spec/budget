@@ -5,9 +5,9 @@ import { addMonths, dayIn, monthOf, today } from './dates.js';
 import { qtyAt } from './calc.js';
 import { dayMonth, inputNumber, kr, krExact } from './format.js';
 import { advance, approve, planDue, planFund, planItems, proposal } from './plan.js';
-import { cleanKey, codeProblem, xetraCode } from './quotes.js';
-import { quotes, refreshQuotes, setQuoteKey } from './quote-sync.js';
-import { formSheet } from './sheet.js';
+import { cleanKey, codeProblem, QuoteError, QUOTE_TEXT, sourceOf, xetraCode } from './quotes.js';
+import { findFunds, quotes, refreshQuotes, setQuoteKey } from './quote-sync.js';
+import { closeSheet, formSheet, openSheet } from './sheet.js';
 import { card, link, row } from './ui.js';
 import { money, norm, uid } from './util.js';
 
@@ -121,7 +121,7 @@ export function editQuoteKey() {
   const keep = (v) => setQuoteKey(v).catch((e) => { console.error(e); toast('Nøglen kunne ikke gemmes.'); });
   formSheet({
     title: 'Daglige kurser',
-    intro: 'Kræver en gratis nøgle fra alphavantage.co. Appen sender kun fondenes koder og nøglen, aldrig antal eller beløb. Nøglen gemmes ukrypteret på denne telefon og kommer ikke med i backup.',
+    intro: 'Kræver en gratis nøgle fra alphavantage.co. Appen sender kun nøglen, fondenes koder og det, du søger på, aldrig antal eller beløb. Nøglen gemmes ukrypteret på denne telefon og kommer ikke med i backup.',
     fields: [{ name: 'key', label: key ? `Ny nøgle (den gemte slutter på ${key.slice(-4)})` : 'Nøgle', kind: 'secret', maxlength: 200 }],
     save: (o) => {
       const { key: clean, problem } = cleanKey(o.key);
@@ -134,6 +134,42 @@ export function editQuoteKey() {
   });
 }
 
+/** Find fonden på en anden børs. Brugeren vælger selv, for samme kode kan være et andet papir. */
+export function findFund(id) {
+  const a = store.get().assets.find((x) => x.id === id);
+  const input = h('input', { name: 'text', value: a.name, maxlength: 80, autocomplete: 'off' });
+  const status = h('p', { class: 'muted', role: 'status' }, 'Søg på en del af navnet, og vælg den fond, der svarer til din.');
+  const list = h('ul', { class: 'list' });
+  const go = h('button', { class: 'btn primary', type: 'submit' }, 'Søg');
+  const use = (quote) => {
+    store.update((s) => ({ ...s, assets: s.assets.map((x) => {
+      if (x.id !== id) return x;
+      const { quote: _, ...rest } = x;
+      return quote ? { ...rest, quote } : rest;
+    }) }));
+    closeSheet();
+    refreshQuotes(true);
+  };
+  const form = openSheet(`Find ${a.name}`, h('label', { class: 'field' }, h('span', null, 'Fondens navn'), input), go, status, list,
+    a.quote && h('button', { class: 'btn', type: 'button', onclick: () => use(null) }, `Brug Xetra-koden ${a.xetra} igen`));
+  form.addEventListener('submit', async () => {
+    const text = input.value.trim();
+    if (!text || go.disabled) return;
+    go.disabled = true;
+    list.replaceChildren();
+    status.textContent = 'Søger …';
+    try {
+      const found = await findFunds(text, a.xetra);
+      status.textContent = found.length ? 'Vælg kun en fond med præcis samme navn. Sammenlign bagefter kursen med din bank.' : 'Ingen fundet. Prøv færre ord, f.eks. kun udbyder og emne.';
+      list.replaceChildren(...found.map((m) => row(m.name, `${m.symbol} · ${m.region}`, m.currency, () => use({ symbol: m.symbol, currency: m.currency }))));
+    } catch (e) {
+      if (!(e instanceof QuoteError)) console.error(e);
+      status.textContent = e instanceof QuoteError ? e.message : QUOTE_TEXT.failed;
+    }
+    go.disabled = false;
+  });
+}
+
 export function quotesCard(s) {
   const q = quotes();
   if (!q.key) {
@@ -143,8 +179,8 @@ export function quotesCard(s) {
   const list = s.assets.filter((a) => a.xetra);
   return card('Daglige kurser', link('Nøgle', editQuoteKey),
     list.length ? h('ul', { class: 'list' }, list.map((a) => {
-      const st = q.status[a.id]?.code === a.xetra ? q.status[a.id] : null;
-      return h('li', { class: 'row' }, h('span', null, a.name, h('small', null, st?.error ?? `${a.xetra} · ${st ? `lukkekurs ${dayMonth(st.date)}` : 'ikke hentet endnu'}`)), h('span', { class: 'num' }, st?.price ? krExact(st.price) : '–'));
+      const st = q.status[a.id]?.code === sourceOf(a).symbol ? q.status[a.id] : null;
+      return row(a.name, st?.error ?? `${a.quote?.symbol ?? a.xetra} · ${st ? `lukkekurs ${dayMonth(st.date)}` : 'ikke hentet endnu'}`, st?.price ? krExact(st.price) : '–', () => findFund(a.id));
     })) : h('p', { class: 'muted' }, 'Tryk på et aktiv, vælg "Ret aktiv og kurs", og skriv dets Xetra-kode.'),
     list.length > 0 && h('button', { class: 'btn', disabled: q.running, onclick: () => refreshQuotes(true) }, q.running ? 'Henter kurser …' : 'Hent kurser nu'));
 }

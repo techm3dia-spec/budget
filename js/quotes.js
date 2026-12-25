@@ -1,4 +1,4 @@
-// Daglige lukkekurser fra Alpha Vantage (Xetra, i euro) og valutakurs fra Frankfurter (ECB).
+// Daglige lukkekurser fra Alpha Vantage (Xetra, eller en anden børs brugeren har valgt) og valutakurs fra Frankfurter (ECB).
 // Ren service: intet gemmes her. En anden kurskilde kan erstatte fetchCloses.
 import { addDays, iso, toDate } from './dates.js';
 
@@ -9,7 +9,7 @@ export const QUOTE_TEXT = {
   offline: 'Ingen forbindelse til kurstjenesten.',
   key: 'Nøglen blev afvist. Tjek den.',
   limit: 'Dagens gratis opslag er brugt, eller der blev spurgt for hurtigt. Prøv igen senere.',
-  symbol: 'Koden blev ikke fundet hos kurstjenesten.',
+  symbol: 'Ikke fundet på Xetra. Tryk her for at søge efter fonden.',
   premium: 'Kurstjenesten kræver betaling for denne kurs.',
   failed: 'Kurstjenesten svarede ikke som ventet.',
 };
@@ -51,15 +51,35 @@ async function json(fetcher, url) {
   try { return await res.json(); } catch { throw new QuoteError('failed'); }
 }
 
-/** Op til 100 dages lukkekurser i euro: [{ date, close }], nyeste først. */
-export async function fetchCloses({ code, key, fetcher = (...a) => fetch(...a) }) {
-  const body = await json(fetcher, `https://www.alphavantage.co/query?function=TIME_SERIES_DAILY&symbol=${encodeURIComponent(code)}.DEX&outputsize=compact&apikey=${encodeURIComponent(key)}`);
+/** Valutaer, der kan regnes om. GBX er pence. */
+export const CURRENCIES = ['EUR', 'USD', 'GBP', 'GBX', 'CHF'];
+export const validSymbol = (t) => typeof t === 'string' && /^[A-Z0-9-]{1,12}(\.[A-Z]{2,4})?$/.test(t);
+/** Hvor kursen hentes: brugerens eget valg, ellers Xetra-koden. */
+export const sourceOf = (asset) => asset.quote ?? { symbol: `${asset.xetra}.DEX`, currency: 'EUR' };
+
+/** Spørger kurstjenesten og oversætter dens fejl. */
+async function ask(fetcher, query, key) {
+  const body = await json(fetcher, `https://www.alphavantage.co/query?${query}&apikey=${encodeURIComponent(key)}`);
   // Fejl kommer som tekst med status 200. Teksten kan indeholde nøglen og vises derfor aldrig.
   const error = String(body?.['Error Message'] ?? '');
   const info = String(body?.Information ?? body?.Note ?? '');
   if (error) throw new QuoteError(/apikey/i.test(error) ? 'key' : 'symbol');
   if (/demo\b.*api key/i.test(info)) throw new QuoteError('key');
   if (info) throw new QuoteError(/premium (endpoint|feature)/i.test(info) ? 'premium' : 'limit');
+  return body;
+}
+
+/** Fonde og aktier, der ligner teksten: [{ symbol, name, region, currency }]. Kun valutaer, vi kan regne om. */
+export async function searchFunds({ text, key, fetcher = (...a) => fetch(...a) }) {
+  const body = await ask(fetcher, `function=SYMBOL_SEARCH&keywords=${encodeURIComponent(text)}`, key);
+  if (!Array.isArray(body?.bestMatches)) throw new QuoteError('failed');
+  return body.bestMatches.map((m) => ({ symbol: m?.['1. symbol'], name: String(m?.['2. name'] ?? '').slice(0, 80), region: String(m?.['4. region'] ?? '').slice(0, 40), currency: m?.['8. currency'] }))
+    .filter((m) => validSymbol(m.symbol) && CURRENCIES.includes(m.currency)).slice(0, 10);
+}
+
+/** Op til 100 dages lukkekurser i børsens valuta: [{ date, close }], nyeste først. */
+export async function fetchCloses({ symbol, key, fetcher = (...a) => fetch(...a) }) {
+  const body = await ask(fetcher, `function=TIME_SERIES_DAILY&symbol=${encodeURIComponent(symbol)}&outputsize=compact`, key);
   const series = body?.['Time Series (Daily)'];
   if (!series || typeof series !== 'object') throw new QuoteError('symbol');
   const list = Object.entries(series).map(([date, v]) => ({ date, close: Number(v?.['4. close']) }))
@@ -68,11 +88,13 @@ export async function fetchCloses({ code, key, fetcher = (...a) => fetch(...a) }
   return list.sort((a, b) => b.date.localeCompare(a.date));
 }
 
-/** Kroner pr. euro pr. dato fra og med from. */
-export async function fetchRates({ from, fetcher = (...a) => fetch(...a) }) {
-  const body = await json(fetcher, `https://api.frankfurter.dev/v1/${addDays(from, -10)}..?base=EUR&symbols=DKK`);
-  const list = Object.entries(body?.rates ?? {}).map(([date, v]) => ({ date, rate: Number(v?.DKK) }))
-    .filter((x) => validDate(x.date) && x.rate > 5 && x.rate < 10);
+/** Kroner pr. enhed af valutaen pr. dato fra og med from. */
+export async function fetchRates({ from, currency = 'EUR', fetcher = (...a) => fetch(...a) }) {
+  const unit = currency === 'GBX' ? 'GBP' : currency;
+  const body = await json(fetcher, `https://api.frankfurter.dev/v1/${addDays(from, -10)}..?base=EUR&symbols=DKK${unit === 'EUR' ? '' : `,${unit}`}`);
+  const list = Object.entries(body?.rates ?? {}).map(([date, v]) => ({ date, euro: Number(v?.DKK), per: unit === 'EUR' ? 1 : Number(v?.[unit]) }))
+    .filter((x) => validDate(x.date) && x.euro > 5 && x.euro < 10 && x.per > 0)
+    .map(({ date, euro, per }) => ({ date, rate: euro / per / (currency === 'GBX' ? 100 : 1) }));
   if (!list.length) throw new QuoteError('failed');
   return list.sort((a, b) => b.date.localeCompare(a.date));
 }

@@ -6,7 +6,7 @@ export const tone = (n) => (n > 0 ? 'up' : n < 0 ? 'down' : 'muted');
 export const arrow = (n) => (n > 0 ? '▲ ' : n < 0 ? '▼ ' : '');
 export const card = (title, action, ...body) => h('section', { class: 'card' }, h('header', null, h('h2', null, title), action), ...body);
 export const link = (text, onclick) => h('button', { class: 'link', onclick }, text);
-export const row = (title, sub, value, onclick, valueSub) => h('li', null, h('button', { class: 'row', onclick },
+export const row = (title, sub, value, onclick, valueSub) => h('li', null, h('button', { class: 'row', type: 'button', onclick },
   h('span', null, title, h('small', null, sub)), h('span', { class: 'num' }, value, valueSub && h('small', null, valueSub))));
 export const gainText = (amount, pct) => `${arrow(amount)}${kr(amount, { plus: true })}${pct === null ? '' : ` (${percent(pct, { plus: true })})`}`;
 /** Vælger med knapper. options: [[værdi, tekst]]. */

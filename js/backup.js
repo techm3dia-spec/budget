@@ -1,7 +1,7 @@
 // Backup-format og CSV. Rene funktioner: en importeret fil valideres felt for felt, før den må erstatte noget.
 import { iso, toDate } from './dates.js';
 import { TYPES } from './invest.js';
-import { xetraCode } from './quotes.js';
+import { CURRENCIES, validSymbol, xetraCode } from './quotes.js';
 import { themeIds } from './themes.js';
 
 const APP = 'budget-investering';
@@ -45,6 +45,7 @@ export function parseBackup(raw) {
   if (!type.every((t) => categories.some((c) => c.type === t))) fail('Filen mangler kategorier.');
   const assets = list(s.assets, 'aktiver', (a, i) => ({ id: filled(a.id, 'aktiver'), name: filled(a.name, 'aktiver'), openingQty: num(a.openingQty, 'aktiver', -Infinity),
     ...(a.type === undefined ? {} : { type: oneOf(a.type, TYPES.map(([id]) => id), 'aktiver') }), ...(a.ticker ? { ticker: text(a.ticker, 'aktiver') } : {}), ...(a.xetra ? { xetra: xetraCode(a.xetra) ?? fail('Ugyldig kurskode i aktiver.') } : {}),
+    ...(a.xetra && a.quote ? { quote: validSymbol(a.quote.symbol) && CURRENCIES.includes(a.quote.currency) ? { symbol: a.quote.symbol, currency: a.quote.currency } : fail('Ugyldig kurskilde i aktiver.') } : {}),
     ...(a.openingCost === undefined || a.openingCost === null ? {} : { openingCost: int(a.openingCost, 'aktiver') }),
     slot: Number.isInteger(a.slot) && a.slot >= 0 ? a.slot : i }));
   const assetIds = ids(assets, 'aktiver');
