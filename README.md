@@ -1,1 +1,1 @@
-# budget
+# budget-app
