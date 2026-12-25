@@ -7,6 +7,7 @@ import { lineChart, shareChart } from './chart.js';
 import { arrow, card, chips, gainText, link, tone } from './ui.js';
 import { editAsset, editTrade, importPrices, updatePrices } from './invest-edit.js';
 import { planCard, planNotice, quotesCard } from './plan-view.js';
+import { onlyPlanned } from './plan.js';
 import { openSheet } from './sheet.js';
 import * as store from './store.js';
 
@@ -86,11 +87,12 @@ function assetSheet(id) {
 
 export function investView(s, go, rerender) {
   const p = portfolio(s, today());
+  const sold = p.sold.filter((x) => !onlyPlanned(s, x.asset.id));
   const title = h('div', { class: 'top' }, h('h1', null, 'Investeringer'));
   if (!s.assets.length) {
     return [title, card('Kom i gang', null,
       h('p', { class: 'muted' }, 'Tilføj det, du ejer i dag, med antal, købskurs og aktuel kurs. Derefter kan du registrere nye handler.'),
-      h('button', { class: 'btn primary', onclick: () => editAsset() }, 'Tilføj aktiv'))];
+      h('button', { class: 'btn primary', onclick: () => editAsset() }, 'Tilføj aktiv')), planCard(s, assetSheet)];
   }
   return [
     title,
@@ -109,11 +111,11 @@ export function investView(s, go, rerender) {
     p.value > 0 && growthCard(s, rerender),
     p.held.length > 0 && p.value > 0 && splitCard(p, rerender),
     card('Aktiver', link('Importér kurser', () => importPrices()),
-      p.held.length > 0 && h('ul', { class: 'list' }, p.held.map(assetRow)),
+      p.held.length > 0 ? h('ul', { class: 'list' }, p.held.map(assetRow)) : h('p', { class: 'muted' }, 'Du ejer ingen aktiver endnu.'),
       h('button', { class: 'btn', onclick: () => editAsset() }, 'Tilføj aktiv')),
-    planCard(s),
+    planCard(s, assetSheet),
     quotesCard(s),
-    p.sold.length > 0 && card('Ikke ejet i dag', null, h('ul', { class: 'list' }, p.sold.map((x) => h('li', null, h('button', { class: 'row', onclick: () => assetSheet(x.asset.id) },
+    sold.length > 0 && card('Ikke ejet i dag', null, h('ul', { class: 'list' }, sold.map((x) => h('li', null, h('button', { class: 'row', onclick: () => assetSheet(x.asset.id) },
       h('span', null, x.asset.name, h('small', null, typeName(x.type))), h('span', { class: `num ${tone(x.realized ?? 0)}` }, x.realized === null ? 'Ukendt afkast' : gainText(x.realized, null))))))),
   ];
 }

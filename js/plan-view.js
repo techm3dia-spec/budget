@@ -2,12 +2,14 @@
 import * as store from './store.js';
 import { h, toast } from './dom.js';
 import { addMonths, dayIn, monthOf, today } from './dates.js';
+import { qtyAt } from './calc.js';
 import { dayMonth, inputNumber, kr, krExact } from './format.js';
-import { advance, approve, planDue, planItems, proposal } from './plan.js';
+import { advance, approve, planDue, planFund, planItems, proposal } from './plan.js';
+import { xetraCode } from './quotes.js';
 import { quotes, refreshQuotes, setQuoteKey } from './quote-sync.js';
 import { formSheet } from './sheet.js';
-import { card, link } from './ui.js';
-import { money } from './util.js';
+import { card, link, row } from './ui.js';
+import { money, norm, uid } from './util.js';
 
 export function reviewPlan() {
   const s0 = store.get();
@@ -16,13 +18,15 @@ export function reviewPlan() {
   const { next } = s0.plan;
   formSheet({
     title: `Månedsopsparing ${dayMonth(next)}`,
-    intro: rows.some((r) => r.estimated)
+    intro: rows.some((r) => !r.price)
+      ? `Der mangler en kurs for mindst én fond. Skriv antal og kurs fra din bank, når købet ${dayMonth(next)} er gennemført.`
+      : rows.some((r) => r.estimated)
       ? `Der er ikke en kurs fra ${dayMonth(next)} for alle fonde endnu, så tallene er et skøn. Ret dem, så de passer med din bank.`
       : 'Regnet ud fra lukkekursen på købsdagen. Ret antal og kurs, hvis din bank viser noget andet.',
     fields: [
       ...rows.flatMap((r, i) => [
-        { name: `q${i}`, label: `${r.name}: antal for ${kr(r.amount)}`, kind: 'number', min: 0, value: inputNumber(r.qty) },
-        { name: `p${i}`, label: `Kurs ${dayMonth(r.date)}, kr.${r.estimated ? ' (skøn)' : ''}`, kind: 'money', min: 1, value: money(r.price) },
+        { name: `q${i}`, label: `${r.name}: antal for ${kr(r.amount)}`, kind: 'number', min: 0, value: r.price ? inputNumber(r.qty) : '' },
+        { name: `p${i}`, label: `Kurs ${dayMonth(r.date)}, kr.${r.estimated && r.price ? ' (skøn)' : ''}`, kind: 'money', min: 1, value: r.price ? money(r.price) : '' },
       ]),
       { name: 'settled', label: 'Kontantsaldo', kind: 'choice', value: 'nej', options: [['nej', 'Træk købet fra'], ['ja', 'Allerede regnet med']],
         hint: 'Vælg "Allerede regnet med", hvis din indtastede saldo i forvejen er efter købet.' },
@@ -39,6 +43,31 @@ export function reviewPlan() {
     },
     remove: () => { store.update((s) => (s.plan?.next === next ? { ...s, plan: advance(s.plan) } : s)); toast('Måneden er sprunget over'); },
     removeLabel: 'Spring denne måned over',
+  });
+}
+
+export function addPlanFund() {
+  const { plan } = store.get();
+  formSheet({
+    title: 'Planlæg månedligt køb',
+    intro: 'Intet bliver købt eller trukket i dag. På købsdagen foreslår appen købet, og du godkender det.',
+    fields: [
+      { name: 'name', label: 'Fond', placeholder: 'Fondens navn' },
+      { name: 'amount', label: 'Beløb pr. måned, kr.', kind: 'money', min: 1 },
+      ...(plan ? [] : [{ name: 'next', label: 'Første købsdag', kind: 'date', min: today(), value: dayIn(addMonths(monthOf(today()), 1), 1) }]),
+      { name: 'xetra', label: 'Xetra-kode til daglige kurser (valgfri)', optional: true, placeholder: 'Koden på den tyske børs' },
+    ],
+    saveLabel: 'Planlæg',
+    save: (o) => {
+      const s = store.get();
+      if (s.assets.some((a) => norm(a.name) === norm(o.name))) return 'Du har allerede et aktiv med det navn. Luk, og tryk på Ret under Månedsopsparing for at give det et beløb.';
+      const xetra = o.xetra ? xetraCode(o.xetra) : '';
+      if (xetra === null) return 'Xetra-koden må kun være bogstaver og tal, f.eks. ABCD.';
+      store.update((x) => planFund(x, { id: uid(), name: o.name, xetra, amount: o.amount, next: o.next }));
+      if (xetra) refreshQuotes(true);
+      toast('Købet er planlagt');
+      return undefined;
+    },
   });
 }
 
@@ -67,18 +96,23 @@ export function editPlan() {
   });
 }
 
-export function planCard(s) {
+export function planCard(s, open) {
   const items = planItems(s);
   if (!items.length) {
-    return card('Månedsopsparing', null, h('p', { class: 'muted' }, 'Få foreslået dine faste køb hver måned. Du godkender dem, før de gemmes.'),
-      h('button', { class: 'btn', onclick: editPlan }, 'Opret månedsopsparing'));
+    return card('Månedsopsparing', null, h('p', { class: 'muted' }, 'Planlæg faste køb i fonde. Intet tæller med i din formue, før købsdagen er nået, og du har godkendt købet.'),
+      h('button', { class: 'btn', onclick: addPlanFund }, 'Planlæg første fond'),
+      s.assets.length > 0 && h('button', { class: 'btn', onclick: editPlan }, 'Vælg blandt dine aktiver'));
   }
   const due = planDue(s, today());
   return card('Månedsopsparing', link('Ret', editPlan),
     h('div', null, h('div', { class: 'figure num' }, kr(items.reduce((n, i) => n + i.amount, 0))),
-      h('p', { class: 'muted small' }, due ? `Købsdag ${dayMonth(s.plan.next)} venter på dig` : `Næste køb ${dayMonth(s.plan.next)}`)),
-    h('table', { class: 'alloc' }, h('tbody', null, items.map((i) => h('tr', null, h('td', null, s.assets.find((a) => a.id === i.assetId).name), h('td', { class: 'num' }, krExact(i.amount)))))),
-    due && h('button', { class: 'btn primary', onclick: reviewPlan }, 'Gennemgå køb'));
+      h('p', { class: 'muted small' }, due ? `Købsdag ${dayMonth(s.plan.next)} venter på dig` : `Planlagt · næste køb ${dayMonth(s.plan.next)} ${s.plan.next.slice(0, 4)}`)),
+    h('ul', { class: 'list' }, items.map((i) => {
+      const a = s.assets.find((x) => x.id === i.assetId);
+      return row(a.name, qtyAt(s, a, today()) > 0 ? 'Købes månedligt' : 'Ikke købt endnu', kr(i.amount), () => open(a.id));
+    })),
+    due && h('button', { class: 'btn primary', onclick: reviewPlan }, 'Gennemgå køb'),
+    h('button', { class: 'btn', onclick: addPlanFund }, 'Tilføj fond til planen'));
 }
 export const planNotice = (s) => planDue(s, today()) && h('div', { class: 'demo' }, h('span', null, `Månedsopsparing ${dayMonth(s.plan.next)} er klar`), h('button', { onclick: reviewPlan }, 'Gennemgå'));
 

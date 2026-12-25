@@ -7,6 +7,17 @@ export const planItems = (state) => (state.plan?.items ?? []).filter((i) => stat
 export const planDue = (state, today) => planItems(state).length > 0 && state.plan.next <= today;
 export const advance = (plan) => ({ ...plan, next: dayIn(addMonths(monthOf(plan.next), 1), plan.day) });
 
+/** Planlægger køb af en ny fond. Fonden oprettes med antal 0, så hverken formue eller kontanter ændres. */
+export function planFund(state, { id, name, xetra, amount, next }) {
+  let slot = 0; // fast farveplads pr. aktiv
+  while (state.assets.some((a) => a.slot === slot)) slot++;
+  const asset = { id, name, type: 'etf', openingQty: 0, slot, ...(xetra ? { xetra } : {}) };
+  const plan = state.plan ?? { day: Number(next.slice(8)), next, items: [] };
+  return { ...state, assets: [...state.assets, asset], plan: { ...plan, items: [...plan.items, { assetId: id, amount }] } };
+}
+/** Fonde i planen, der aldrig er købt. */
+export const onlyPlanned = (state, assetId) => planItems(state).some((i) => i.assetId === assetId) && !state.trades.some((t) => t.assetId === assetId);
+
 /** Køb til første kurs på eller lige efter købsdagen. Findes den ikke, bruges den seneste kurs, og estimated er true. */
 export function proposal(state) {
   const { next } = state.plan;
