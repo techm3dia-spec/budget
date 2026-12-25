@@ -4,16 +4,17 @@ import { postDue, priceAt } from './calc.js';
 
 const CATEGORIES = [
   ['bolig', 'Bolig', 10200],
-  ['dagligvarer', 'Dagligvarer', 4200],
+  ['dagligvarer', 'Mad og dagligvarer', 4200],
   ['transport', 'Transport', 1500],
   ['cafe', 'Restaurant og café', 1400],
   ['fritid', 'Fritid og tøj', 1800],
   ['forsikring', 'Forsikring og a-kasse', 1000],
   ['abonnement', 'Abonnementer', 1000],
+  ['opsparing', 'Opsparing', 3000],
 ];
 
 const categories = () => [
-  ...CATEGORIES.map(([id, name]) => ({ id, name, type: 'expense' })),
+  ...CATEGORIES.map(([id, name]) => ({ id, name, type: 'expense', ...(id === 'opsparing' ? { saving: true } : {}) })),
   { id: 'loen', name: 'Løn', type: 'income' },
   { id: 'indtaegt', name: 'Anden indtægt', type: 'income' },
 ];
@@ -26,6 +27,7 @@ export const emptyState = () => ({
 const RECURRING = [
   ['Løn', 'loen', 32400, 1],
   ['Husleje', 'bolig', 9450, 1],
+  ['Fast opsparing', 'opsparing', 2500, 1],
   ['Pendlerkort', 'transport', 680, 1],
   ['Indboforsikring', 'forsikring', 412, 2],
   ['El og varme', 'bolig', 620, 3],
@@ -44,12 +46,12 @@ const SPENDING = [
   [[7, 16, 25], ['Tøj', 'Biograf', 'Bøger', 'Gave'], 'fritid', 130, 720],
 ];
 
-// Kursforløb: 12 månedsslutninger og i dag, relativt til startkursen.
+// [id, navn, type, ticker, købskurs, startkurs, antal, kursforløb]. Kursforløb: 12 månedsslutninger og i dag, relativt til startkursen.
 const ASSETS = [
-  ['verden', 'Globalt aktieindeks', 720, 118, [1, 1.02, 0.99, 0.95, 0.97, 1.01, 1.04, 1.06, 1.05, 1.08, 1.1, 1.09, 1.115]],
-  ['danske', 'Danske aktier', 186, 240, [1, 0.98, 1.01, 0.96, 0.93, 0.95, 0.99, 0.97, 1, 1.02, 0.99, 1.01, 1.03]],
-  ['obligationer', 'Obligationsfond', 104, 310, [1, 1, 1.01, 1.01, 1, 1.01, 1.02, 1.02, 1.02, 1.03, 1.03, 1.03, 1.035]],
-  ['krypto', 'Krypto', 412000, 0.035, [1, 1.12, 0.94, 0.88, 1.02, 1.15, 1.09, 1.21, 1.13, 1.05, 1.18, 1.1, 1.07]],
+  ['verden', 'Globalt aktieindeks', 'etf', 'VERDEN', 690, 720, 118, [1, 1.02, 0.99, 0.95, 0.97, 1.01, 1.04, 1.06, 1.05, 1.08, 1.1, 1.09, 1.115]],
+  ['danske', 'Danske aktier', 'aktie', 'DANSKE', 192, 186, 240, [1, 0.98, 1.01, 0.96, 0.93, 0.95, 0.99, 0.97, 1, 1.02, 0.99, 1.01, 1.03]],
+  ['obligationer', 'Obligationsfond', 'rente', 'OBLIG', 105.5, 104, 310, [1, 1, 1.01, 1.01, 1, 1.01, 1.02, 1.02, 1.02, 1.03, 1.03, 1.03, 1.035]],
+  ['krypto', 'Krypto', 'krypto', 'KRYPTO', 355000, 412000, 0.035, [1, 1.12, 0.94, 0.88, 1.02, 1.15, 1.09, 1.21, 1.13, 1.05, 1.18, 1.1, 1.07]],
 ];
 
 function random(seed) {
@@ -80,12 +82,20 @@ export function demoState(date) {
     }
   }
 
-  for (const [id, name, base, openingQty, path] of ASSETS) {
-    state.assets.push({ id, name, openingQty, slot: state.assets.length });
-    path.forEach((f, i) => state.prices.push({
-      assetId: id, price: Math.round(base * f * 100),
-      date: i === 12 ? date : monthEnd(addMonths(month, i - 12)),
-    }));
+  for (const [id, name, type, ticker, bought, base, openingQty, path] of ASSETS) {
+    state.assets.push({ id, name, type, ticker, openingQty, openingCost: Math.round(bought * 100), slot: state.assets.length });
+    path.forEach((f, i) => {
+      const end = i === 12 ? date : monthEnd(addMonths(month, i - 12));
+      // Ugentlige kurser mellem månedsslutningerne, med lidt udsving.
+      if (i) {
+        for (const day of [7, 14, 21]) {
+          const d = dayIn(addMonths(month, i - 12), day);
+          const between = path[i - 1] + (f - path[i - 1]) * (day / 30);
+          if (d < end) state.prices.push({ assetId: id, date: d, price: Math.round(base * between * (1 + (rnd() - 0.5) * 0.025) * 100) });
+        }
+      }
+      state.prices.push({ assetId: id, date: end, price: Math.round(base * f * 100) });
+    });
   }
   for (let m = 0; m < 12; m++) {
     const d = dayIn(addMonths(start, m), 5);
@@ -94,5 +104,10 @@ export function demoState(date) {
       state.trades.push({ id: `handel-${m}-${assetId}`, assetId, date: d, type: 'buy', qty, price: priceAt(state, assetId, d), fee: 0 });
     }
   }
+  const extra = [
+    { id: 'udbytte', assetId: 'danske', date: dayIn(addMonths(start, 3), 20), type: 'dividend', qty: 0, price: 0, fee: 0, amount: 186000 },
+    { id: 'salg', assetId: 'obligationer', date: dayIn(addMonths(start, 7), 10), type: 'sell', qty: 40, fee: 2900 },
+  ];
+  for (const t of extra) if (t.date <= date) state.trades.push({ ...t, price: t.price ?? priceAt(state, t.assetId, t.date) });
   return postDue(state, date);
 }

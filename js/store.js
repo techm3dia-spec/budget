@@ -2,6 +2,7 @@
 import { demoState } from './mock.js';
 import { postDue } from './calc.js';
 import { today } from './dates.js';
+import * as db from './db.js';
 
 let state = null;
 let queue = Promise.resolve();
@@ -9,45 +10,17 @@ const listeners = new Set();
 let onError = () => {};
 let writable = true;
 
-function open() {
-  return new Promise((resolve, reject) => {
-    const req = indexedDB.open('budget-investering', 1);
-    req.onupgradeneeded = () => req.result.createObjectStore('kv');
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
-  });
-}
-let dbPromise;
-const db = () => (dbPromise ||= open());
-
-async function read() {
-  const d = await db();
-  return new Promise((resolve, reject) => {
-    const req = d.transaction('kv').objectStore('kv').get('state');
-    req.onsuccess = () => resolve(req.result ?? null);
-    req.onerror = () => reject(req.error);
-  });
-}
-async function write(value) {
-  const d = await db();
-  return new Promise((resolve, reject) => {
-    const tx = d.transaction('kv', 'readwrite');
-    tx.objectStore('kv').put(value, 'state');
-    tx.oncomplete = () => resolve();
-    tx.onerror = tx.onabort = () => reject(tx.error);
-  });
-}
-
 function commit(next) {
   state = next;
   queue = queue.then(() => {
     if (!writable) throw new Error('Lageret kunne ikke læses');
-    return write(next);
+    return db.write('state', next);
   }).catch((e) => { console.error(e); onError(); });
   listeners.forEach((f) => f(state));
 }
 
 export const get = () => state;
+export const isWritable = () => writable;
 export const subscribe = (f) => listeners.add(f);
 
 /** Ændring foretaget af brugeren. Forfaldne faste posteringer bogføres samtidig. */
@@ -73,7 +46,7 @@ export function refresh() {
 export async function init(errorHandler) {
   onError = errorHandler;
   try {
-    state = await read();
+    state = await db.read('state');
   } catch (e) {
     // Overskriv aldrig data, vi ikke kunne læse: vis demo uden at gemme.
     console.error(e);

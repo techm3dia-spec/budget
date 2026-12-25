@@ -1,5 +1,6 @@
 // Backup-format og CSV. Rene funktioner: en importeret fil valideres felt for felt, før den må erstatte noget.
 import { iso, toDate } from './dates.js';
+import { TYPES } from './invest.js';
 
 const APP = 'budget-investering';
 const VERSION = 1;
@@ -37,10 +38,13 @@ export function parseBackup(raw) {
   const s = file.state;
   const type = ['expense', 'income'];
 
-  const categories = list(s.categories, 'kategorier', (c) => ({ id: filled(c.id, 'kategorier'), name: filled(c.name, 'kategorier'), type: oneOf(c.type, type, 'kategorier') }));
+  const categories = list(s.categories, 'kategorier', (c) => ({ id: filled(c.id, 'kategorier'), name: filled(c.name, 'kategorier'), type: oneOf(c.type, type, 'kategorier'), ...(c.saving === true && c.type === 'expense' ? { saving: true } : {}) }));
   const cats = ids(categories, 'kategorier');
   if (!type.every((t) => categories.some((c) => c.type === t))) fail('Filen mangler kategorier.');
-  const assets = list(s.assets, 'aktiver', (a, i) => ({ id: filled(a.id, 'aktiver'), name: filled(a.name, 'aktiver'), openingQty: num(a.openingQty, 'aktiver', -Infinity), slot: Number.isInteger(a.slot) && a.slot >= 0 ? a.slot : i }));
+  const assets = list(s.assets, 'aktiver', (a, i) => ({ id: filled(a.id, 'aktiver'), name: filled(a.name, 'aktiver'), openingQty: num(a.openingQty, 'aktiver', -Infinity),
+    ...(a.type === undefined ? {} : { type: oneOf(a.type, TYPES.map(([id]) => id), 'aktiver') }), ...(a.ticker ? { ticker: text(a.ticker, 'aktiver') } : {}),
+    ...(a.openingCost === undefined || a.openingCost === null ? {} : { openingCost: int(a.openingCost, 'aktiver') }),
+    slot: Number.isInteger(a.slot) && a.slot >= 0 ? a.slot : i }));
   const assetIds = ids(assets, 'aktiver');
   const recurring = list(s.recurring, 'faste posteringer', (r) => {
     const w = 'faste posteringer';
@@ -59,8 +63,9 @@ export function parseBackup(raw) {
   });
   ids(transactions, 'posteringer');
   const trades = list(s.trades, 'handler', (t) => ({
-    id: filled(t.id, 'handler'), assetId: oneOf(t.assetId, assetIds, 'handler'), date: date(t.date, 'handler'), type: oneOf(t.type, ['buy', 'sell'], 'handler'),
+    id: filled(t.id, 'handler'), assetId: oneOf(t.assetId, assetIds, 'handler'), date: date(t.date, 'handler'), type: oneOf(t.type, ['buy', 'sell', 'dividend'], 'handler'),
     qty: num(t.qty, 'handler'), price: int(t.price, 'handler'), fee: int(t.fee ?? 0, 'handler'),
+    ...(t.type === 'dividend' ? { amount: int(t.amount, 'handler') } : {}), ...(t.settled === true ? { settled: true } : {}),
   }));
   ids(trades, 'handler');
 
@@ -76,20 +81,22 @@ export function parseBackup(raw) {
   };
 }
 
+export function csvCell(v) {
+  const safe = /^[=+\-@\t\r]/.test(v) ? `'${v}` : v; // regneark må ikke tolke tekst som formler
+  return /[";\r\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
+}
+
 /** CSV til dansk Excel/Numbers: semikolon, decimalkomma og BOM. */
 export function toCsv(state) {
   const names = Object.fromEntries(state.categories.map((c) => [c.id, c.name]));
-  const cell = (v) => {
-    const safe = /^[=+\-@\t\r]/.test(v) ? `'${v}` : v; // regneark må ikke tolke noter som formler
-    return /[";\r\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
-  };
+  const saving = new Set(state.categories.filter((c) => c.saving).map((c) => c.id));
   const amount = (t) => `${t.type === 'income' ? '' : '-'}${Math.floor(t.amount / 100)},${String(t.amount % 100).padStart(2, '0')}`;
   const rows = [...state.transactions].sort((a, b) => a.date.localeCompare(b.date))
-    .map((t) => [t.date, t.type === 'income' ? 'Indtægt' : 'Udgift', cell(names[t.categoryId]), cell(t.note || ''), amount(t)].join(';'));
+    .map((t) => [t.date, t.type === 'income' ? 'Indtægt' : saving.has(t.categoryId) ? 'Opsparing' : 'Udgift', csvCell(names[t.categoryId]), csvCell(t.note || ''), amount(t)].join(';'));
   return `\ufeff${['Dato;Type;Kategori;Note;Beløb', ...rows].join('\r\n')}\r\n`;
 }
 
-export const REMIND_AFTER_DAYS = 14;
+const REMIND_AFTER_DAYS = 14;
 /** Påmind kun om egne tal, der er ændret siden sidste backup, og højst hver 14. dag. */
 export function needsBackup(state, today) {
   if (state.demo || !state.unsaved) return false;

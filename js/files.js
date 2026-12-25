@@ -7,7 +7,7 @@ import { isBackupError, parseBackup, toBackup, toCsv } from './backup.js';
 import { confirmSheet } from './sheet.js';
 
 /** Returnerer true, når filen er afleveret til delingsarket eller browserens download. */
-async function deliver(name, type, content) {
+export async function deliver(name, type, content) {
   const file = new File([content], name, { type });
   // På telefonen giver delingsarket "Arkivér i Arkiver"; på computeren hentes filen.
   if (matchMedia('(pointer: coarse)').matches && navigator.canShare?.({ files: [file] })) {

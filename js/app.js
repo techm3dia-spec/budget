@@ -1,8 +1,10 @@
 import * as store from './store.js';
 import { h, icon, toast } from './dom.js';
-import { budgetView, investView, moreView, overviewView } from './views.js';
+import { budgetView, moreView, overviewView, resetBudget } from './views.js';
+import { investView } from './invest-view.js';
 import { editTransaction } from './edit.js';
 import { startOffline } from './offline.js';
+import { startReceipts } from './receipts.js';
 
 const TABS = {
   overblik: ['Overblik', 'M4 11l8-7 8 7v9h-5v-6H9v6H4z', overviewView],
@@ -19,15 +21,16 @@ function render() {
   const s = store.get();
   const theme = s.theme === 'auto' ? (light.matches ? 'light' : 'dark') : s.theme;
   document.documentElement.dataset.theme = theme;
-  view.replaceChildren(...TABS[tab][2](s, go).filter(Boolean));
+  view.replaceChildren(...TABS[tab][2](s, go, render).filter(Boolean));
   document.getElementById('tabs').replaceChildren(...Object.entries(TABS).map(([id, t]) => (t
     ? h('button', { 'aria-current': id === tab ? 'page' : null, onclick: () => go(id) }, icon(t[1]), t[0])
     : h('button', { class: 'add', 'aria-label': 'Tilføj postering', onclick: () => editTransaction() }, h('span', null, icon('M12 5v14M5 12h14'))))));
 }
-function go(id) { tab = id; render(); scrollTo(0, 0); }
+function go(id) { if (tab !== id) resetBudget(); tab = id; render(); scrollTo(0, 0); }
 
 store.subscribe(render);
 light.addEventListener('change', render);
 document.addEventListener('visibilitychange', () => { if (!document.hidden && store.get()) store.refresh(); });
 startOffline();
 await store.init(() => toast('Dine ændringer kunne ikke gemmes på enheden.'));
+await startReceipts();

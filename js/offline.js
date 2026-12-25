@@ -10,8 +10,8 @@ export function startOffline() {
     reloading = true;
     const reload = async () => { await store.flush(); location.reload(); };
     const sheet = document.getElementById('sheet');
-    if (sheet.open) sheet.addEventListener('close', reload, { once: true });
-    else reload();
+    sheet.addEventListener('close', () => { if (!sheet.open) reload(); });
+    if (!sheet.open) reload();
   });
   navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch((e) => console.error('Offline er ikke tilgængelig', e));
 }

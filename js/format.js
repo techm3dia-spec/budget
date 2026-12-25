@@ -21,12 +21,20 @@ export function percent(ratio, { plus = false } = {}) {
 export const qty = (n) => qtyFmt.format(n);
 export const inputNumber = (n) => String(n).replace('.', ',');
 
-/** Læser dansk talformat: "1.234,50", "1234,5", "1.234". Returnerer null ved ugyldigt tal. */
+const MAX = 1e10; // større tal er en tastefejl og kan ikke regnes præcist
+/**
+ * Læser dansk talformat: "1.234,50", "1234,5" og "1.234" (tusinder).
+ * Punktum uden tusindgruppe er decimaltegn: "12.5" og "0.125". Tvetydige eller ugyldige tal giver null.
+ */
 export function parseNumber(text) {
   let s = String(text).replace(/[\s\u00a0]|kr\.?/gi, '').replace('−', '-');
-  if (s.includes(',')) s = s.replace(/\./g, '').replace(',', '.');
-  else if (/^-?\d{1,3}(\.\d{3})+$/.test(s)) s = s.replace(/\./g, '');
-  return /^-?(\d+\.?\d*|\.\d+)$/.test(s) ? Number(s) : null;
+  if (s.includes(',')) {
+    if (!/^-?(\d*|\d{1,3}(\.\d{3})+),\d*$/.test(s)) return null;
+    s = s.replace(/\./g, '').replace(',', '.');
+  } else if (/^-?[1-9]\d{0,2}(\.\d{3})+$/.test(s)) s = s.replace(/\./g, '');
+  if (!/^-?(\d+\.?\d*|\.\d+)$/.test(s)) return null;
+  const n = Number(s);
+  return Math.abs(n) <= MAX ? n : null;
 }
 export const parseMoney = (text) => { const n = parseNumber(text); return n === null ? null : Math.round(n * 100); };
 
